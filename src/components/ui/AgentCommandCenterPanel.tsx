@@ -46,7 +46,7 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
     }
   };
 
-  const handleApproval = async (decision: 'approved' | 'rejected') => {
+  const handleApproval = async (decision: 'approved' | 'rejected' | 'modified') => {
     if (!run) return;
     setLoading(true);
     setError(null);
@@ -55,11 +55,36 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
         run.agent_run_id,
         decision,
         'store_manager',
-        decision === 'approved' ? 'Approved via Agent Command Center' : 'Rejected via Agent Command Center'
+        decision === 'approved'
+          ? 'Approved via Agent Command Center'
+          : decision === 'modified'
+          ? 'Modified to promo_planogram_recheck via Agent Command Center'
+          : 'Rejected via Agent Command Center',
+        decision === 'modified' ? 'promo_planogram_recheck' : undefined
       );
       setRun(updated);
     } catch (e: any) {
       setError(e.message || 'Failed to submit approval');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTaskStatus = async (taskId: string, status: 'completed' | 'failed') => {
+    if (!run) return;
+    setLoading(true);
+    setError(null);
+    try {
+      await apiClient.updateAgentTaskStatus(
+        taskId,
+        status,
+        'store_associate',
+        status === 'completed' ? 5 : undefined
+      );
+      const runs = await apiClient.listFindingAgentRuns(findingId);
+      if (runs.length > 0) setRun(runs[0]);
+    } catch (e: any) {
+      setError(e.message || 'Failed to update task');
     } finally {
       setLoading(false);
     }
@@ -155,6 +180,14 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
             </button>
             <button
               type="button"
+              onClick={() => handleApproval('modified')}
+              disabled={loading}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold bg-amber-600/80 hover:bg-amber-500 text-white"
+            >
+              Modify
+            </button>
+            <button
+              type="button"
               onClick={() => handleApproval('rejected')}
               disabled={loading}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold bg-rose-600/80 hover:bg-rose-500 text-white"
@@ -176,9 +209,32 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
                 <span className="font-mono text-cyan-300 mr-2">{t.task_id}</span>
                 <span className="text-slate-200">{t.simulation_summary}</span>
               </div>
-              <span className="px-2 py-0.5 rounded bg-indigo-950/70 border border-indigo-500/40 text-indigo-300 font-mono text-[10px]">
-                SIMULATED · {t.status.toUpperCase()}
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2 py-0.5 rounded bg-indigo-950/70 border border-indigo-500/40 text-indigo-300 font-mono text-[10px]">
+                  SIMULATED EXECUTION · {t.status.toUpperCase()}
+                </span>
+                {t.status === 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => handleTaskStatus(t.task_id, 'completed')}
+                    disabled={loading}
+                    className="px-2 py-0.5 rounded bg-emerald-700/70 hover:bg-emerald-600 text-white text-[10px] font-semibold"
+                  >
+                    Complete
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {run?.feedback && run.feedback.length > 0 && (
+        <div className="mb-3 p-2.5 rounded-lg bg-emerald-950/20 border border-emerald-500/30 text-[11px] font-mono text-emerald-200 space-y-1">
+          <div className="font-semibold text-emerald-300">Resolution Feedback ({run.feedback.length})</div>
+          {run.feedback.map((fb) => (
+            <div key={fb.feedback_id}>
+              Outcome: <span className="uppercase">{fb.outcome}</span> · Units: {fb.recovered_units} · ₹{fb.recovered_revenue_inr.toLocaleString()}
             </div>
           ))}
         </div>

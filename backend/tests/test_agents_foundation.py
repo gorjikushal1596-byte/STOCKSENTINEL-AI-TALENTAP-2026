@@ -152,3 +152,84 @@ def test_agent_run_rejection_path():
     assert rej_data["status"] == "rejected"
     assert len(rej_data["tasks"]) == 0
     assert rej_data["feedback"][0]["outcome"] == "rejected_by_human"
+
+
+def test_agent_run_modify_and_task_update_endpoint():
+    finding_id, _ = _seed_test_finding()
+    res = client.post(f"/api/findings/{finding_id}/agent-runs", json={"actor": "mgr_alice", "actor_role": "store_manager"})
+    assert res.status_code == 200
+    run_id = res.json()["agent_run_id"]
+
+    # List by finding
+    list_res = client.get(f"/api/findings/{finding_id}/agent-runs")
+    assert list_res.status_code == 200
+    assert any(r["agent_run_id"] == run_id for r in list_res.json())
+
+    # Modify action at Human Approval Gateway
+    mod_res = client.post(
+        f"/api/agent-runs/{run_id}/approval",
+        json={
+            "decision": "modified",
+            "actor": "mgr_alice",
+            "actor_role": "regional_lead",
+            "modified_action": "promo_planogram_recheck",
+            "notes": "Check endcap promo first",
+        },
+    )
+    assert mod_res.status_code == 200, mod_res.text
+    mod_data = mod_res.json()
+    assert mod_data["status"] == "completed"
+    assert mod_data["tasks"][0]["action_type"] == "promo_planogram_recheck"
+
+    # Task update via /api/agent-runs/{run_id}/task-update -> failed (unresolved feedback)
+    t_fail = client.post(
+        f"/api/agent-runs/{run_id}/task-update",
+        json={"status": "failed", "actor": "assoc_bob", "notes": "Bay locked for audit"},
+    )
+    assert t_fail.status_code == 200
+    assert t_fail.json()["status"] == "failed"
+
+
+def test_authorization_and_double_approval_rejected():
+    finding_id, _ = _seed_test_finding()
+    res = client.post(f"/api/findings/{finding_id}/agent-runs", json={"actor": "mgr_alice", "actor_role": "store_manager"})
+    run_id = res.json()["agent_run_id"]
+
+    # Unauthorized role rejected by Pydantic/gateway (422 or 403)
+    bad_role = client.post(
+        f"/api/agent-runs/{run_id}/approval",
+        json={"decision": "approved", "actor": "bob", "actor_role": "store_associate"},
+    )
+    assert bad_role.status_code in (403, 422)
+
+    # Valid approval succeeds, second approval fails with 400
+    ok = client.post(
+        f"/api/agent-runs/{run_id}/approval",
+        json={"decision": "approved", "actor": "mgr_alice", "actor_role": "store_manager"},
+    )
+    assert ok.status_code == 200
+    dup = client.post(
+        f"/api/agent-runs/{run_id}/approval",
+        json={"decision": "rejected", "actor": "mgr_alice", "actor_role": "store_manager"},
+    )
+    assert dup.status_code == 400
+
+
+def test_sqlite_checkpointer_restart_persistence():
+    import sqlite3
+    from langgraph.checkpoint.sqlite import SqliteSaver
+    from app.agents import graph as graph_mod
+
+    finding_id, _ = _seed_test_finding()
+    res = client.post(f"/api/findings/{finding_id}/agent-runs", json={"actor": "mgr_alice", "actor_role": "store_manager"})
+    assert res.status_code == 200
+    run_id = res.json()["agent_run_id"]
+
+    # Simulate a process restart by opening a fresh SqliteSaver connection to the checkpoint DB
+    fresh_conn = sqlite3.connect(str(graph_mod._CHECKPOINT_DB), check_same_thread=False)
+    fresh_saver = SqliteSaver(fresh_conn)
+    saved = fresh_saver.get({"configurable": {"thread_id": run_id}})
+    fresh_conn.close()
+    assert saved is not None
+    assert saved["channel_values"]["finding_id"] == finding_id
+    assert saved["channel_values"]["status"] == "awaiting_approval"

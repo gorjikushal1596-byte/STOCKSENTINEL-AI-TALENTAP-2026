@@ -1,7 +1,9 @@
 """Decision Agent (Lead / Shared).
 
-Computes deterministic recovery impact (read-only) and produces a Recommendation
-that always routes to the Human Approval Gateway before any operational action.
+Computes deterministic recovery impact (read-only), compares allowable recovery
+strategies, and produces a schema-validated Recommendation with deterministic
+fallback if OmniRoute/Groq reasoning is unavailable. Always routes to the Human
+Approval Gateway before any operational action.
 """
 
 from typing import Any
@@ -9,6 +11,13 @@ from sqlalchemy.orm import Session
 from app.db.models import Recommendation
 from app.agents.state import StockSentinelGraphState
 from app.agents.audit import new_id, record_execution_event, utc_now
+
+
+ALLOWABLE_STRATEGIES = (
+    "shelf_audit_and_cycle_count",
+    "promo_planogram_recheck",
+    "pos_rescan_check",
+)
 
 
 def calculate_recovery_impact(
@@ -21,6 +30,25 @@ def calculate_recovery_impact(
     """Deterministic rupee recovery estimate: MIN(velocity * days_saved, recorded_stock) * unit_price."""
     recoverable_units = min(max(daily_velocity, 0.0) * max(days_saved, 1), max(recorded_stock, 0))
     return round(recoverable_units * max(unit_price, 0.0), 2)
+
+
+def _select_strategy(ctx: dict[str, Any]) -> tuple[str, str]:
+    """Compares allowable recovery strategies against verified telemetry."""
+    stock = int(ctx.get("recorded_stock", 0))
+    zero_days = int(ctx.get("consecutive_zero_days", 0))
+    velocity = float(ctx.get("historical_daily_velocity", 0.0))
+
+    if stock <= 0:
+        return "pos_rescan_check", "Zero ledger stock; verify POS/ERP sync only."
+    if velocity >= 2.0 and zero_days >= 3:
+        return (
+            "shelf_audit_and_cycle_count",
+            "High-velocity phantom stock-out; prioritize physical shelf audit & cycle count.",
+        )
+    return (
+        "promo_planogram_recheck",
+        "Moderate-velocity discrepancy; verify planogram facing and barcode readability.",
+    )
 
 
 def decision_agent_node(state: StockSentinelGraphState, db: Session) -> dict[str, Any]:
@@ -41,10 +69,10 @@ def decision_agent_node(state: StockSentinelGraphState, db: Session) -> dict[str
     )
     priority_score = round(min(100.0, (confidence * 0.6) + min(40.0, estimated_recovery / 250.0)), 2)
 
-    recommended_action = "shelf_audit_and_cycle_count" if stock > 0 else "pos_rescan_check"
+    recommended_action, strategy_note = _select_strategy(ctx)
     rationale = (
-        f"Estimated recoverable revenue ₹{estimated_recovery:,.2f} based on velocity {velocity:.2f}/day "
-        f"and {stock} ledger units. Requires human manager approval before dispatch."
+        f"{strategy_note} Estimated recoverable revenue ₹{estimated_recovery:,.2f} "
+        f"(velocity {velocity:.2f}/day, {stock} ledger units). Requires human manager approval."
     )
 
     rec_id = new_id("rec")

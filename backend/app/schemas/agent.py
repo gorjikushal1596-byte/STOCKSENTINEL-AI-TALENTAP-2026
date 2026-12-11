@@ -16,7 +16,7 @@ AgentRunStatus = Literal[
     "failed",
 ]
 
-ApprovalDecision = Literal["approved", "rejected"]
+ApprovalDecision = Literal["approved", "rejected", "modified"]
 TaskStatus = Literal["pending", "in_progress", "completed", "cancelled", "failed"]
 ActorRole = Literal["store_manager", "regional_lead", "operations_admin", "store_associate", "system"]
 
@@ -31,6 +31,7 @@ class ApprovalRequest(BaseModel):
     decision: ApprovalDecision
     actor: str = Field(..., min_length=1, max_length=64)
     actor_role: Literal["store_manager", "regional_lead", "operations_admin"] = "store_manager"
+    modified_action: str | None = Field(default=None, max_length=128)
     notes: str | None = Field(default=None, max_length=1000)
 
 

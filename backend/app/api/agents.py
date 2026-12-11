@@ -247,16 +247,17 @@ def submit_approval(
     run = db.query(AgentRun).filter(AgentRun.agent_run_id == agent_run_id).first()
     graph = build_stocksentinel_graph(db)
     config = {"configurable": {"thread_id": agent_run_id}}
-    graph.update_state(
-        config,
-        {
-            "approval_id": approval.approval_id,
-            "approval_decision": payload.decision,
-            "approval_actor": payload.actor,
-            "approval_notes": payload.notes,
-            "status": payload.decision,
-        },
-    )
+    state_updates = {
+        "approval_id": approval.approval_id,
+        "approval_decision": payload.decision,
+        "approval_actor": payload.actor,
+        "approval_notes": payload.notes,
+        "status": payload.decision,
+    }
+    if payload.decision == "modified" and payload.modified_action:
+        state_updates["recommended_action"] = payload.modified_action
+
+    graph.update_state(config, state_updates)
     resumed_state = graph.invoke(None, config=config)
 
     if run:
@@ -317,6 +318,17 @@ def update_operational_task(
             actor=payload.actor,
             recovered_units=payload.recovered_units,
             notes=payload.notes,
+        )
+    elif payload.status in ("failed", "cancelled"):
+        record_agent_feedback(
+            db,
+            agent_run_id=task.agent_run_id,
+            finding_id=task.finding_id,
+            task_id=task.task_id,
+            outcome="unresolved",
+            actor=payload.actor,
+            recovered_units=0,
+            notes=payload.notes or f"Task marked {payload.status}",
         )
 
     return OperationalTaskSchema(

@@ -378,7 +378,7 @@ export const stockSentinelApi = {
   async checkHealth(datasetId?: string): Promise<{ online: boolean; data?: HealthResponse }> {
     try {
       const query = datasetId ? `?dataset_id=${encodeURIComponent(datasetId)}` : '';
-      const res = await fetchWithTimeout(`${API_BASE}/health${query}`, {}, 2000);
+      const res = await fetchWithTimeout(`${API_BASE}/health${query}`, {}, 8000);
       if (res.ok) {
         const data = await res.json();
         return { online: true, data };
@@ -794,14 +794,21 @@ export const stockSentinelApi = {
 
   async submitAgentApproval(
     agentRunId: string,
-    decision: 'approved' | 'rejected',
+    decision: 'approved' | 'rejected' | 'modified',
     actor = 'store_manager',
-    notes?: string
+    notes?: string,
+    modifiedAction?: string
   ): Promise<AgentRunResponse> {
     const res = await fetchWithTimeout(`${API_BASE}/agent-runs/${encodeURIComponent(agentRunId)}/approval`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision, actor, actor_role: 'store_manager', notes }),
+      body: JSON.stringify({
+        decision,
+        actor,
+        actor_role: 'store_manager',
+        notes,
+        modified_action: modifiedAction,
+      }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: 'Failed to submit approval' }));

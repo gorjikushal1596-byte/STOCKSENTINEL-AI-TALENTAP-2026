@@ -26,8 +26,8 @@ def approve_action(
     """Validates role & state, records Approval, and updates AgentRun status."""
     if actor_role not in ALLOWED_APPROVAL_ROLES:
         raise PermissionError(f"Actor role '{actor_role}' is not authorized to approve or reject actions.")
-    if decision not in ("approved", "rejected"):
-        raise ValueError(f"Invalid approval decision '{decision}'. Must be 'approved' or 'rejected'.")
+    if decision not in ("approved", "rejected", "modified"):
+        raise ValueError(f"Invalid approval decision '{decision}'. Must be 'approved', 'rejected', or 'modified'.")
 
     run = db.query(AgentRun).filter(AgentRun.agent_run_id == agent_run_id).first()
     if not run:
@@ -75,5 +75,5 @@ def human_approval_gateway_node(state: StockSentinelGraphState, db: Session) -> 
     decision = state.get("approval_decision", "pending")
     return {
         "current_node": "human_approval_gateway",
-        "status": decision if decision in ("approved", "rejected") else "awaiting_approval",
+        "status": decision if decision in ("approved", "rejected", "modified") else "awaiting_approval",
     }
