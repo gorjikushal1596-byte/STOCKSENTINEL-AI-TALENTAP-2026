@@ -29,22 +29,29 @@ def _seed_phase2_finding(suffix: str = "P2") -> tuple[str, int, int]:
         if not db.query(SKU).filter(SKU.sku_id == sku_id).first():
             db.add(SKU(sku_id=sku_id, name="Phase2 Roast Coffee 500g", category="Beverages", price=320.0, shelf_bay="A-04"))
 
-        rec = (
-            db.query(DailyRecord)
-            .filter(DailyRecord.store_id == store_id, DailyRecord.sku_id == sku_id, DailyRecord.date == "2026-09-30")
-            .first()
-        )
-        if not rec:
-            rec = DailyRecord(
-                store_id=store_id,
-                sku_id=sku_id,
-                date="2026-09-30",
-                sales=0,
-                on_hand_stock=24,
-                is_promotion=False,
-                is_holiday=False,
+        from datetime import date, timedelta
+        base_dt = date(2026, 9, 21)
+        rec = None
+        for day_idx in range(10):
+            d_str = (base_dt + timedelta(days=day_idx)).isoformat()
+            existing_rec = (
+                db.query(DailyRecord)
+                .filter(DailyRecord.store_id == store_id, DailyRecord.sku_id == sku_id, DailyRecord.date == d_str)
+                .first()
             )
-            db.add(rec)
+            if not existing_rec:
+                existing_rec = DailyRecord(
+                    store_id=store_id,
+                    sku_id=sku_id,
+                    date=d_str,
+                    sales=3 if day_idx < 5 else 0,
+                    on_hand_stock=24,
+                    is_promotion=False,
+                    is_holiday=False,
+                )
+                db.add(existing_rec)
+            if d_str == "2026-09-30":
+                rec = existing_rec
 
         if not db.query(Scan).filter(Scan.scan_id == scan_id).first():
             db.add(
@@ -237,7 +244,11 @@ def test_safety_assertions_no_inventory_mutations():
     # Verify DailyRecord stock & sales were never mutated
     db = SessionLocal()
     try:
-        rec = db.query(DailyRecord).filter(DailyRecord.store_id == "STR-SAFE", DailyRecord.sku_id == "SKU-SAFE").first()
+        rec = (
+            db.query(DailyRecord)
+            .filter(DailyRecord.store_id == "STR-SAFE", DailyRecord.sku_id == "SKU-SAFE", DailyRecord.date == "2026-09-30")
+            .first()
+        )
         assert rec is not None
         assert rec.on_hand_stock == initial_stock
         assert rec.sales == initial_sales

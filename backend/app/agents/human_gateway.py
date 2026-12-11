@@ -95,9 +95,5 @@ def human_approval_gateway_node(state: StockSentinelGraphState, db: Session) -> 
     norm = (decision or "").strip().lower()
     return {
         "current_node": "human_approval_gateway",
-<<<<<<< HEAD
-        "status": decision if decision in ("approved", "rejected", "modified") else "awaiting_approval",
-=======
         "status": decision if norm in ("approved", "rejected", "modified") else "awaiting_approval",
->>>>>>> origin/feat/dhanush-operations-agent
     }

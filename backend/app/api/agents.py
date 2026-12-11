@@ -238,6 +238,10 @@ def submit_approval(
     db: Session = Depends(get_db),
 ):
     """Human Approval Gateway: approves or rejects a paused AgentRun and resumes LangGraph."""
+    overrides = dict(payload.override_parameters or {})
+    if payload.decision.lower() == "modified" and payload.modified_action and "action_type" not in overrides:
+        overrides["action_type"] = payload.modified_action
+
     try:
         approval = approve_action(
             db,
@@ -247,7 +251,7 @@ def submit_approval(
             actor_role=payload.actor_role,
             notes=payload.notes,
             manager_notes=payload.manager_notes,
-            override_parameters=payload.override_parameters,
+            override_parameters=overrides or None,
         )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))

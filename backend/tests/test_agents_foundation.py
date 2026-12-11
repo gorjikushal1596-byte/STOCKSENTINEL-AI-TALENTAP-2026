@@ -23,22 +23,26 @@ def _seed_test_finding() -> tuple[str, int]:
             sku = SKU(sku_id="SKU-TEST-20", name="Test Espresso 250g", category="Beverages", price=250.0, shelf_bay="B-12")
             db.add(sku)
 
-        rec = (
-            db.query(DailyRecord)
-            .filter(DailyRecord.store_id == "STR-TEST-20", DailyRecord.sku_id == "SKU-TEST-20", DailyRecord.date == "2026-09-30")
-            .first()
-        )
-        if not rec:
-            rec = DailyRecord(
-                store_id="STR-TEST-20",
-                sku_id="SKU-TEST-20",
-                date="2026-09-30",
-                sales=0,
-                on_hand_stock=18,
-                is_promotion=False,
-                is_holiday=False,
+        from datetime import date, timedelta
+        base_dt = date(2026, 9, 21)
+        for day_idx in range(10):
+            d_str = (base_dt + timedelta(days=day_idx)).isoformat()
+            rec = (
+                db.query(DailyRecord)
+                .filter(DailyRecord.store_id == "STR-TEST-20", DailyRecord.sku_id == "SKU-TEST-20", DailyRecord.date == d_str)
+                .first()
             )
-            db.add(rec)
+            if not rec:
+                rec = DailyRecord(
+                    store_id="STR-TEST-20",
+                    sku_id="SKU-TEST-20",
+                    date=d_str,
+                    sales=3 if day_idx < 5 else 0,
+                    on_hand_stock=18,
+                    is_promotion=False,
+                    is_holiday=False,
+                )
+                db.add(rec)
 
         from app.db.models import Scan
         scan = db.query(Scan).filter(Scan.scan_id == "SCAN-TEST-20").first()
@@ -74,7 +78,12 @@ def _seed_test_finding() -> tuple[str, int]:
             )
             db.add(finding)
         db.commit()
-        return finding.finding_id, rec.on_hand_stock
+        latest_rec = (
+            db.query(DailyRecord)
+            .filter(DailyRecord.store_id == "STR-TEST-20", DailyRecord.sku_id == "SKU-TEST-20", DailyRecord.date == "2026-09-30")
+            .first()
+        )
+        return finding.finding_id, (latest_rec.on_hand_stock if latest_rec else 18)
     finally:
         db.close()
 
