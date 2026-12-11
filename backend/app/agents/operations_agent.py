@@ -101,8 +101,9 @@ def _extract_manager_overrides(
             parsed = json.loads(approval.override_parameters_json)
             if isinstance(parsed, dict):
                 override_params.update(parsed)
-        except Exception:
-            pass
+        except (json.JSONDecodeError, TypeError) as exc:
+            if (approval.decision or "").upper() == "MODIFIED":
+                raise ValueError(f"Approval '{approval.approval_id}' has invalid override_parameters_json.") from exc
     if isinstance(state.get("override_parameters"), dict):
         override_params.update(state["override_parameters"] or {})
 

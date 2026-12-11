@@ -42,7 +42,9 @@ def _route_after_gateway(state: StockSentinelGraphState) -> str:
     decision = (state.get("approval_decision") or "").strip().lower()
     if decision in ("approved", "modified"):
         return "operations_agent"
-    return "monitoring_agent"
+    if decision == "rejected":
+        return "monitoring_agent"
+    return END
 
 
 def build_stocksentinel_graph(db: Session):
@@ -75,6 +77,7 @@ def build_stocksentinel_graph(db: Session):
         {
             "operations_agent": "operations_agent",
             "monitoring_agent": "monitoring_agent",
+            END: END,
         },
     )
 

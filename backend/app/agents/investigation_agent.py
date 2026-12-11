@@ -328,7 +328,7 @@ def _call_investigation_llm(evidence_bundle: dict[str, Any]) -> tuple[LLMInvesti
         parsed = json.loads(_strip_json_fences(content))
         validated = LLMInvestigationOutput.model_validate(parsed)
         return validated, None
-    except (json.JSONDecodeError, ValidationError, ValueError, TypeError, KeyError) as exc:
+    except (json.JSONDecodeError, ValidationError, ValueError, TypeError, KeyError, AttributeError) as exc:
         logger.warning("Invalid LLM investigation schema/payload: %s", exc)
         return None, f"invalid_llm_schema: {exc}"
 

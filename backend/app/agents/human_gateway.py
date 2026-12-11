@@ -90,10 +90,21 @@ def approve_action(
 
 
 def human_approval_gateway_node(state: StockSentinelGraphState, db: Session) -> dict[str, Any]:
-    """LangGraph node: checks persisted approval decision at resume time."""
-    decision = state.get("approval_decision", "pending")
+    """LangGraph node: verifies persisted Approval decision in DB at resume time."""
+    run_id = state.get("agent_run_id")
+    persisted = (
+        db.query(Approval)
+        .filter(Approval.agent_run_id == run_id)
+        .order_by(Approval.created_at.desc())
+        .first()
+        if run_id
+        else None
+    )
+    decision = persisted.decision if persisted else state.get("approval_decision", "pending")
     norm = (decision or "").strip().lower()
     return {
         "current_node": "human_approval_gateway",
+        "approval_decision": decision,
+        "approval_id": persisted.approval_id if persisted else state.get("approval_id"),
         "status": decision if norm in ("approved", "rejected", "modified") else "awaiting_approval",
     }
