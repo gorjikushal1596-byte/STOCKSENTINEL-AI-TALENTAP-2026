@@ -9,10 +9,12 @@ Graph Flow:
          └─ (approved) -> operations_agent -> monitoring_agent -> END
 """
 
+import sqlite3
 from functools import partial
+from pathlib import Path
 from sqlalchemy.orm import Session
 from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from app.agents.state import StockSentinelGraphState
 from app.agents.investigation_agent import investigation_agent_node
@@ -22,7 +24,10 @@ from app.agents.operations_agent import operations_agent_node
 from app.agents.monitoring_agent import monitoring_agent_node
 
 
-_CHECKPOINTER = MemorySaver()
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+_CHECKPOINT_DB = _PROJECT_ROOT / "stocksentinel_checkpoints.db"
+_CONN = sqlite3.connect(str(_CHECKPOINT_DB), check_same_thread=False)
+_CHECKPOINTER = SqliteSaver(_CONN)
 
 
 def _route_after_investigation(state: StockSentinelGraphState) -> str:

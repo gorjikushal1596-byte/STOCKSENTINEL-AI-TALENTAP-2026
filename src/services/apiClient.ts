@@ -134,6 +134,8 @@ export interface EvaluationResponse {
   total_stores_evaluated: number;
   total_findings_evaluated: number;
   total_true_positives: number;
+  total_false_positives?: number;
+  total_false_negatives?: number;
   total_ground_truth_positives: number;
   per_store_metrics: PerStoreMetric[];
   evaluation_rules: string[];
@@ -259,15 +261,29 @@ const API_BASE = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' 
 /**
  * Helper to fetch with a timeout
  */
-async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 30000): Promise<Response> {
+async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 120000): Promise<Response> {
   const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), timeoutMs);
+  const id = setTimeout(() => {
+    try {
+      controller.abort(new Error(`Operation timed out after ${Math.round(timeoutMs / 1000)}s`));
+    } catch {
+      controller.abort();
+    }
+  }, timeoutMs);
   try {
     const res = await fetch(url, { ...options, signal: controller.signal });
     clearTimeout(id);
     return res;
-  } catch (err) {
+  } catch (err: any) {
     clearTimeout(id);
+    if (
+      err?.name === 'AbortError' ||
+      err?.name === 'DOMException' ||
+      err?.message?.toLowerCase().includes('abort') ||
+      err?.message?.toLowerCase().includes('timed out')
+    ) {
+      throw new Error(`Processing took longer than ${Math.round(timeoutMs / 1000)}s. For multi-million row datasets, please give it a moment or use the instant benchmark preset buttons.`);
+    }
     throw err;
   }
 }
@@ -698,7 +714,7 @@ export const stockSentinelApi = {
         duplicate_policy: duplicatePolicy,
         date_format: dateFormat || null,
       }),
-    });
+    }, 120000);
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: 'Validation failed' }));
       throw new Error(err.detail || 'Validation failed');
@@ -739,8 +755,8 @@ export const stockSentinelApi = {
     }
   },
 
-  async loadSyntheticTest(): Promise<ImportResult> {
-    const res = await fetchWithTimeout(`${API_BASE}/datasets/load-synthetic-test`, {
+  async loadSyntheticTest(preset: 'sample' | 'full' = 'sample'): Promise<ImportResult> {
+    const res = await fetchWithTimeout(`${API_BASE}/datasets/load-synthetic-test?preset=${preset}`, {
       method: 'POST',
     }, 120000);
     if (!res.ok) {
@@ -749,7 +765,124 @@ export const stockSentinelApi = {
     }
     return await res.json();
   },
+
+  /**
+   * StockSentinel AI 2.0 — LangGraph Multi-Agent Orchestration Endpoints
+   */
+  async startAgentRun(findingId: string, actor = 'store_manager'): Promise<AgentRunResponse> {
+    const res = await fetchWithTimeout(`${API_BASE}/findings/${encodeURIComponent(findingId)}/agent-runs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actor, actor_role: 'store_manager' }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to start agent run' }));
+      throw new Error(err.detail || 'Failed to start agent run');
+    }
+    return await res.json();
+  },
+
+  async listFindingAgentRuns(findingId: string): Promise<AgentRunResponse[]> {
+    try {
+      const res = await fetchWithTimeout(`${API_BASE}/findings/${encodeURIComponent(findingId)}/agent-runs`);
+      if (res.ok) return await res.json();
+      return [];
+    } catch {
+      return [];
+    }
+  },
+
+  async submitAgentApproval(
+    agentRunId: string,
+    decision: 'approved' | 'rejected',
+    actor = 'store_manager',
+    notes?: string
+  ): Promise<AgentRunResponse> {
+    const res = await fetchWithTimeout(`${API_BASE}/agent-runs/${encodeURIComponent(agentRunId)}/approval`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, actor, actor_role: 'store_manager', notes }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to submit approval' }));
+      throw new Error(err.detail || 'Failed to submit approval');
+    }
+    return await res.json();
+  },
+
+  async updateAgentTaskStatus(
+    taskId: string,
+    status: 'in_progress' | 'completed' | 'cancelled' | 'failed',
+    actor = 'store_associate',
+    recoveredUnits?: number
+  ): Promise<any> {
+    const res = await fetchWithTimeout(`${API_BASE}/tasks/${encodeURIComponent(taskId)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, actor, recovered_units: recoveredUnits }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: 'Failed to update task status' }));
+      throw new Error(err.detail || 'Failed to update task status');
+    }
+    return await res.json();
+  },
 };
+
+export interface AgentRunResponse {
+  agent_run_id: string;
+  finding_id: string;
+  status: string;
+  current_node: string;
+  actor: string;
+  failure_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+  investigation_report?: {
+    report_id: string;
+    root_cause_hypothesis: string;
+    confidence: number;
+    sufficient_evidence: boolean;
+    retrieval_attempts: number;
+  } | null;
+  recommendation?: {
+    recommendation_id: string;
+    recommended_action: string;
+    rationale: string;
+    estimated_recovery_inr: number;
+    priority_score: number;
+    requires_human_approval: boolean;
+  } | null;
+  approval?: {
+    approval_id: string;
+    decision: string;
+    actor: string;
+    notes?: string | null;
+  } | null;
+  tasks: Array<{
+    task_id: string;
+    action_type: string;
+    assigned_role: string;
+    status: string;
+    simulation_summary?: string | null;
+  }>;
+  events: Array<{
+    event_id: string;
+    actor: string;
+    event_type: string;
+    state_before?: string | null;
+    state_after?: string | null;
+    tool_result_summary?: string | null;
+    timestamp: string;
+  }>;
+  feedback: Array<{
+    feedback_id: string;
+    outcome: string;
+    recovered_units: number;
+    recovered_revenue_inr: number;
+    notes?: string | null;
+  }>;
+}
 
 export const apiClient = stockSentinelApi;
 

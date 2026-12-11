@@ -200,6 +200,18 @@ def start_agent_run(
     return _build_run_response(db, run)
 
 
+@router.get("/findings/{finding_id}/agent-runs", response_model=list[AgentRunResponse])
+def list_finding_agent_runs(finding_id: str, db: Session = Depends(get_db)):
+    """Lists all AgentRuns for a given finding, newest first."""
+    runs = (
+        db.query(AgentRun)
+        .filter(AgentRun.finding_id == finding_id)
+        .order_by(AgentRun.created_at.desc())
+        .all()
+    )
+    return [_build_run_response(db, r) for r in runs]
+
+
 @router.get("/agent-runs/{agent_run_id}", response_model=AgentRunResponse)
 def get_agent_run(agent_run_id: str, db: Session = Depends(get_db)):
     """Retrieves the current state, artifacts, tasks, and audit events of an AgentRun."""
@@ -255,6 +267,24 @@ def submit_approval(
         db.refresh(run)
 
     return _build_run_response(db, run)  # type: ignore
+
+
+@router.post("/agent-runs/{agent_run_id}/task-update", response_model=OperationalTaskSchema)
+def update_agent_run_task(
+    agent_run_id: str,
+    payload: TaskUpdateRequest,
+    db: Session = Depends(get_db),
+):
+    """Updates the latest OperationalTask for an AgentRun and triggers monitoring feedback."""
+    task = (
+        db.query(OperationalTask)
+        .filter(OperationalTask.agent_run_id == agent_run_id)
+        .order_by(OperationalTask.created_at.desc())
+        .first()
+    )
+    if not task:
+        raise HTTPException(status_code=404, detail=f"No OperationalTask found for AgentRun '{agent_run_id}'.")
+    return update_operational_task(task.task_id, payload, db)
 
 
 @router.post("/tasks/{task_id}/status", response_model=OperationalTaskSchema)

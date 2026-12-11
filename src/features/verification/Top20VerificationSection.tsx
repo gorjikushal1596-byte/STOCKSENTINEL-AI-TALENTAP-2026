@@ -21,6 +21,7 @@ import {
   Info,
 } from 'lucide-react';
 import { SectionBackdrop } from '@/components/layout/SectionBackdrop';
+import { AgentCommandCenterPanel } from '@/components/ui/AgentCommandCenterPanel';
 import type { VerificationItem, VerificationStatus } from '@/types/verification';
 import {
   apiClient,
@@ -1028,6 +1029,9 @@ export const Top20VerificationSection: React.FC<{
                   </>
                 )}
               </div>
+
+              {/* StockSentinel 2.0: LangGraph Agent Command Center */}
+              <AgentCommandCenterPanel findingId={selectedItemForDetail.id} />
 
               {/* Telemetry Evidence & Time Series (Mandatory R1 Requirement) */}
               {isLoadingEvidence ? (
