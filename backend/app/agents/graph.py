@@ -39,7 +39,8 @@ def _route_after_investigation(state: StockSentinelGraphState) -> str:
 
 
 def _route_after_gateway(state: StockSentinelGraphState) -> str:
-    if state.get("approval_decision") in ("approved", "modified"):
+    decision = (state.get("approval_decision") or "").strip().lower()
+    if decision in ("approved", "modified"):
         return "operations_agent"
     return "monitoring_agent"
 

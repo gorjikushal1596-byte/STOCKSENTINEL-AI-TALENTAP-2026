@@ -265,7 +265,13 @@ class OperationalTask(Base):
     finding_id = Column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
     action_type = Column(String(64), nullable=False)  # cycle_count, shelf_audit, pos_rescan, simulation_only
     assigned_role = Column(String(64), default="store_associate")
-    status = Column(String(32), default="pending", index=True)  # pending, in_progress, completed, cancelled, failed
+    status = Column(String(32), default="pending", index=True)  # pending, in_progress, completed, cancelled, failed, blocked
+    instructions = Column(Text, nullable=True)
+    location = Column(String(128), nullable=True)
+    is_simulated = Column(Boolean, default=True, nullable=False)
+    simulation_profile = Column(String(64), default="default", nullable=False)
+    outcome_notes = Column(Text, nullable=True)
+    failure_reason = Column(Text, nullable=True)
     simulation_summary = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
@@ -278,12 +284,18 @@ class Approval(Base):
     approval_id = Column(String(64), primary_key=True, index=True)
     agent_run_id = Column(String(64), ForeignKey("agent_runs.agent_run_id", ondelete="CASCADE"), nullable=False, index=True)
     finding_id = Column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
-    decision = Column(String(32), default="pending")  # pending, approved, rejected
+    decision = Column(String(32), default="pending")  # pending, approved, rejected, MODIFIED
     actor = Column(String(64), nullable=False)
     actor_role = Column(String(32), default="store_manager")
     notes = Column(Text, nullable=True)
+    manager_notes = Column(Text, nullable=True)
+    override_parameters_json = Column(Text, nullable=True)
     decided_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utc_now)
+
+    @property
+    def status(self) -> str:
+        return self.decision
 
 
 class ExecutionEvent(Base):

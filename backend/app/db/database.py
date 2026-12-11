@@ -109,3 +109,30 @@ def init_db() -> None:
                 except Exception as ex:
                     # Ignore table not existing yet or already migrated
                     pass
+
+            phase2_migrations = {
+                "operational_tasks": [
+                    ("instructions", "TEXT"),
+                    ("location", "VARCHAR(128)"),
+                    ("is_simulated", "BOOLEAN NOT NULL DEFAULT 1"),
+                    ("simulation_profile", "VARCHAR(64) NOT NULL DEFAULT 'default'"),
+                    ("outcome_notes", "TEXT"),
+                    ("failure_reason", "TEXT"),
+                ],
+                "approvals": [
+                    ("manager_notes", "TEXT"),
+                    ("override_parameters_json", "TEXT"),
+                ],
+            }
+            for table_name, columns in phase2_migrations.items():
+                try:
+                    res = conn.execute(text(f"PRAGMA table_info({table_name});")).fetchall()
+                    existing_cols = {row[1] for row in res}
+                    if not existing_cols:
+                        continue
+                    for col_name, col_type in columns:
+                        if col_name not in existing_cols:
+                            conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type};"))
+                            conn.commit()
+                except Exception:
+                    pass

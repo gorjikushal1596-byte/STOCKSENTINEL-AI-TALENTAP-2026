@@ -16,8 +16,21 @@ AgentRunStatus = Literal[
     "failed",
 ]
 
-ApprovalDecision = Literal["approved", "rejected", "modified"]
-TaskStatus = Literal["pending", "in_progress", "completed", "cancelled", "failed"]
+ApprovalDecision = Literal["approved", "rejected", "modified", "MODIFIED", "APPROVED", "REJECTED"]
+TaskStatus = Literal[
+    "pending",
+    "in_progress",
+    "completed",
+    "cancelled",
+    "failed",
+    "blocked",
+    "OPEN",
+    "IN_PROGRESS",
+    "COMPLETED",
+    "FAILED",
+    "BLOCKED",
+    "CANCELLED",
+]
 ActorRole = Literal["store_manager", "regional_lead", "operations_admin", "store_associate", "system"]
 
 
@@ -25,6 +38,7 @@ class AgentRunCreateRequest(BaseModel):
     actor: str = Field(default="store_manager", min_length=1, max_length=64)
     actor_role: ActorRole = "store_manager"
     auto_approve: bool = False  # Always defaults to False; human gateway enforces approval
+    simulation_profile: str | None = Field(default=None, max_length=64)
 
 
 class ApprovalRequest(BaseModel):
@@ -33,6 +47,8 @@ class ApprovalRequest(BaseModel):
     actor_role: Literal["store_manager", "regional_lead", "operations_admin"] = "store_manager"
     modified_action: str | None = Field(default=None, max_length=128)
     notes: str | None = Field(default=None, max_length=1000)
+    manager_notes: str | None = Field(default=None, max_length=1000)
+    override_parameters: dict[str, Any] | None = None
 
 
 class TaskUpdateRequest(BaseModel):
@@ -41,6 +57,9 @@ class TaskUpdateRequest(BaseModel):
     actor_role: ActorRole = "store_associate"
     notes: str | None = Field(default=None, max_length=1000)
     recovered_units: int | None = Field(default=None, ge=0)
+    simulation_profile: str | None = Field(default=None, max_length=64)
+    outcome_notes: str | None = Field(default=None, max_length=1000)
+    failure_reason: str | None = Field(default=None, max_length=1000)
 
 
 class InvestigationReportSchema(BaseModel):
@@ -74,6 +93,12 @@ class OperationalTaskSchema(BaseModel):
     action_type: str
     assigned_role: str
     status: TaskStatus
+    instructions: str | None = None
+    location: str | None = None
+    is_simulated: bool = True
+    simulation_profile: str = "default"
+    outcome_notes: str | None = None
+    failure_reason: str | None = None
     simulation_summary: str | None = None
     created_at: datetime
     updated_at: datetime
@@ -87,6 +112,8 @@ class ApprovalSchema(BaseModel):
     actor: str
     actor_role: str
     notes: str | None = None
+    manager_notes: str | None = None
+    override_parameters: dict[str, Any] = Field(default_factory=dict)
     decided_at: datetime | None = None
     created_at: datetime
 
