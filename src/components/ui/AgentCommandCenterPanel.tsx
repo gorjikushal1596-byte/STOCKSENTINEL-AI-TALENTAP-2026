@@ -17,6 +17,7 @@ import { isBackendFinding } from '@/services/apiAdapters';
 interface AgentCommandCenterPanelProps {
   findingId: string;
   onRunUpdated?: (findingId: string, status: string) => void;
+  onTaskCompleted?: (findingId: string) => void;
 }
 
 const STRATEGY_OPTIONS = [
@@ -36,6 +37,7 @@ const STAGES = [
 export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = ({
   findingId,
   onRunUpdated,
+  onTaskCompleted,
 }) => {
   const [run, setRun] = useState<AgentRunResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -118,6 +120,10 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
         'store_associate',
         status === 'completed' ? 5 : undefined
       );
+      if (status === 'completed') {
+        await apiClient.updateFindingStatus(findingId, 'verified');
+        onTaskCompleted?.(findingId);
+      }
       const runs = await apiClient.listFindingAgentRuns(findingId);
       if (runs.length > 0) {
         setRun(runs[0]);

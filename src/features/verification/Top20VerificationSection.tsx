@@ -1116,6 +1116,17 @@ export const Top20VerificationSection: React.FC<{
                 onRunUpdated={(id, st) =>
                   setAgentStatuses((prev) => ({ ...prev, [id]: st }))
                 }
+                onTaskCompleted={(id) => {
+                  setItems((prev) =>
+                    prev.map((row) =>
+                      row.id === id ? { ...row, status: 'Resolved (Restocked)' } : row
+                    )
+                  );
+                  setSelectedItemForDetail((prev) =>
+                    prev && prev.id === id ? { ...prev, status: 'Resolved (Restocked)' } : prev
+                  );
+                  onFindingStatusChanged?.();
+                }}
               />
 
               {/* Telemetry Evidence & Time Series (Mandatory R1 Requirement) */}
