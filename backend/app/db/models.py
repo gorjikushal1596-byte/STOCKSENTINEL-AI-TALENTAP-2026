@@ -206,3 +206,118 @@ class BusinessImpactReport(Base):
         Index("idx_bi_dataset_scan", "dataset_id", "scan_id"),
     )
 
+
+# ==============================================================================
+# StockSentinel AI 2.0 — LangGraph Multi-Agent Orchestration & Audit Models
+# ==============================================================================
+
+class AgentRun(Base):
+    """Tracks a LangGraph multi-agent orchestration run for a Finding."""
+    __tablename__ = "agent_runs"
+
+    agent_run_id = Column(String(64), primary_key=True, index=True)
+    finding_id = Column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(32), default="pending", index=True)  # pending, running, awaiting_approval, approved, rejected, completed, needs_review, failed
+    current_node = Column(String(64), default="investigation_agent")
+    actor = Column(String(64), default="system")
+    state_json = Column(Text, nullable=True)  # Serialized LangGraph state snapshot
+    failure_reason = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class InvestigationReport(Base):
+    """Structured evidence & root-cause report produced by Mohan's Investigation Agent."""
+    __tablename__ = "investigation_reports"
+
+    report_id = Column(String(64), primary_key=True, index=True)
+    agent_run_id = Column(String(64), ForeignKey("agent_runs.agent_run_id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id = Column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
+    root_cause_hypothesis = Column(Text, nullable=False)
+    evidence_summary_json = Column(Text, nullable=False)
+    confidence = Column(Float, default=0.0)
+    sufficient_evidence = Column(Boolean, default=True)
+    retrieval_attempts = Column(Integer, default=1)
+    created_at = Column(DateTime, default=utc_now)
+
+
+class Recommendation(Base):
+    """Actionable recommendation produced by the Decision Agent."""
+    __tablename__ = "recommendations"
+
+    recommendation_id = Column(String(64), primary_key=True, index=True)
+    agent_run_id = Column(String(64), ForeignKey("agent_runs.agent_run_id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id = Column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
+    recommended_action = Column(String(128), nullable=False)
+    rationale = Column(Text, nullable=False)
+    estimated_recovery_inr = Column(Float, default=0.0)
+    priority_score = Column(Float, default=0.0)
+    requires_human_approval = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=utc_now)
+
+
+class OperationalTask(Base):
+    """Simulated operational task owned by Dhanush's Operations Agent."""
+    __tablename__ = "operational_tasks"
+
+    task_id = Column(String(64), primary_key=True, index=True)
+    agent_run_id = Column(String(64), ForeignKey("agent_runs.agent_run_id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id = Column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
+    action_type = Column(String(64), nullable=False)  # cycle_count, shelf_audit, pos_rescan, simulation_only
+    assigned_role = Column(String(64), default="store_associate")
+    status = Column(String(32), default="pending", index=True)  # pending, in_progress, completed, cancelled, failed
+    simulation_summary = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class Approval(Base):
+    """Human-in-the-loop approval record at the Human Approval Gateway."""
+    __tablename__ = "approvals"
+
+    approval_id = Column(String(64), primary_key=True, index=True)
+    agent_run_id = Column(String(64), ForeignKey("agent_runs.agent_run_id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id = Column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
+    decision = Column(String(32), default="pending")  # pending, approved, rejected
+    actor = Column(String(64), nullable=False)
+    actor_role = Column(String(32), default="store_manager")
+    notes = Column(Text, nullable=True)
+    decided_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+
+
+class ExecutionEvent(Base):
+    """Immutable audit log of every agent node transition, tool call, and gateway decision."""
+    __tablename__ = "execution_events"
+
+    event_id = Column(String(64), primary_key=True, index=True)
+    finding_id = Column(String(64), nullable=False, index=True)
+    agent_run_id = Column(String(64), nullable=False, index=True)
+    task_id = Column(String(64), nullable=True, index=True)
+    approval_id = Column(String(64), nullable=True, index=True)
+    actor = Column(String(64), nullable=False)
+    event_type = Column(String(64), nullable=False)  # node_transition, tool_call, approval_decision, task_update, terminal_audit
+    state_before = Column(String(64), nullable=True)
+    state_after = Column(String(64), nullable=True)
+    tool_input_summary = Column(Text, nullable=True)
+    tool_result_summary = Column(Text, nullable=True)
+    failure_reason = Column(Text, nullable=True)
+    timestamp = Column(DateTime, default=utc_now, index=True)
+
+
+class ResolutionFeedback(Base):
+    """Post-execution outcome feedback recorded by the Monitoring Agent."""
+    __tablename__ = "resolution_feedback"
+
+    feedback_id = Column(String(64), primary_key=True, index=True)
+    agent_run_id = Column(String(64), ForeignKey("agent_runs.agent_run_id", ondelete="CASCADE"), nullable=False, index=True)
+    finding_id = Column(String(64), ForeignKey("findings.finding_id", ondelete="CASCADE"), nullable=False, index=True)
+    task_id = Column(String(64), nullable=True)
+    outcome = Column(String(32), nullable=False)  # resolved_phantom, false_positive, stock_restored, unresolved
+    recovered_units = Column(Integer, default=0)
+    recovered_revenue_inr = Column(Float, default=0.0)
+    actor = Column(String(64), default="monitoring_agent")
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+
+

@@ -13,9 +13,13 @@ Provides REST endpoints for:
 import os
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 from dotenv import load_dotenv
 
 # Load local environment configuration (.env)
+_backend_env = Path(__file__).resolve().parent.parent / ".env"
+if _backend_env.exists():
+    load_dotenv(_backend_env)
 load_dotenv()
 
 from fastapi import FastAPI
@@ -30,6 +34,7 @@ from app.api.recovery import router as recovery_router
 from app.api.stores import router as stores_router
 from app.api.ingest import router as ingest_router
 from app.api.datasets import router as datasets_router
+from app.api.agents import router as agents_router
 
 
 @asynccontextmanager
@@ -99,6 +104,7 @@ app.include_router(recovery_router, prefix="/api")
 app.include_router(stores_router, prefix="/api")
 app.include_router(ingest_router, prefix="/api")
 app.include_router(datasets_router, prefix="/api")
+app.include_router(agents_router)
 
 
 @app.get("/")
