@@ -16,7 +16,14 @@ import { isBackendFinding } from '@/services/apiAdapters';
 
 interface AgentCommandCenterPanelProps {
   findingId: string;
+  onRunUpdated?: (findingId: string, status: string) => void;
 }
+
+const STRATEGY_OPTIONS = [
+  { value: 'shelf_audit_and_cycle_count', label: 'Shelf Audit & Cycle Count' },
+  { value: 'promo_planogram_recheck', label: 'Promo & Planogram Recheck' },
+  { value: 'pos_rescan_check', label: 'POS & Barcode Rescan Check' },
+];
 
 const STAGES = [
   { key: 'investigation_agent', num: '01', label: 'Investigate' },
@@ -26,18 +33,28 @@ const STAGES = [
   { key: 'monitoring_agent', num: '05', label: 'Monitor' },
 ];
 
-export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = ({ findingId }) => {
+export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = ({
+  findingId,
+  onRunUpdated,
+}) => {
   const [run, setRun] = useState<AgentRunResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showModifyForm, setShowModifyForm] = useState(false);
+  const [modifiedAction, setModifiedAction] = useState('promo_planogram_recheck');
+  const [modifyNotes, setModifyNotes] = useState('');
 
   useEffect(() => {
     let mounted = true;
     setRun(null);
     setError(null);
+    setShowModifyForm(false);
     if (!isBackendFinding(findingId)) return;
     apiClient.listFindingAgentRuns(findingId).then((runs) => {
-      if (mounted && runs.length > 0) setRun(runs[0]);
+      if (mounted && runs.length > 0) {
+        setRun(runs[0]);
+        onRunUpdated?.(findingId, runs[0].status);
+      }
     });
     return () => {
       mounted = false;
@@ -47,9 +64,11 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
   const handleStart = async () => {
     setLoading(true);
     setError(null);
+    setShowModifyForm(false);
     try {
       const created = await apiClient.startAgentRun(findingId);
       setRun(created);
+      onRunUpdated?.(findingId, created.status);
     } catch (e: any) {
       setError(e.message || 'Failed to start agent run');
     } finally {
@@ -57,7 +76,11 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
     }
   };
 
-  const handleApproval = async (decision: 'approved' | 'rejected' | 'modified') => {
+  const handleApproval = async (
+    decision: 'approved' | 'rejected' | 'modified',
+    customAction?: string,
+    customNotes?: string
+  ) => {
     if (!run) return;
     setLoading(true);
     setError(null);
@@ -66,14 +89,17 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
         run.agent_run_id,
         decision,
         'store_manager',
-        decision === 'approved'
-          ? 'Approved via Agent Command Center'
-          : decision === 'modified'
-          ? 'Modified to promo_planogram_recheck via Agent Command Center'
-          : 'Rejected via Agent Command Center',
-        decision === 'modified' ? 'promo_planogram_recheck' : undefined
+        customNotes ||
+          (decision === 'approved'
+            ? 'Approved via Agent Command Center'
+            : decision === 'modified'
+            ? `Modified to ${customAction || modifiedAction} via Agent Command Center`
+            : 'Rejected via Agent Command Center'),
+        decision === 'modified' ? customAction || modifiedAction : undefined
       );
       setRun(updated);
+      setShowModifyForm(false);
+      onRunUpdated?.(findingId, updated.status);
     } catch (e: any) {
       setError(e.message || 'Failed to submit approval');
     } finally {
@@ -93,7 +119,10 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
         status === 'completed' ? 5 : undefined
       );
       const runs = await apiClient.listFindingAgentRuns(findingId);
-      if (runs.length > 0) setRun(runs[0]);
+      if (runs.length > 0) {
+        setRun(runs[0]);
+        onRunUpdated?.(findingId, runs[0].status);
+      }
     } catch (e: any) {
       setError(e.message || 'Failed to update task');
     } finally {
@@ -170,7 +199,7 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
 
           return (
             <React.Fragment key={stage.key}>
-              <div className={`acc-step ${stepClass}`}>
+              <div className={`acc-step ${stepClass} ${loading && idx <= 2 ? 'pulsing' : ''}`}>
                 <span className="acc-step-num">{stage.num}</span>
                 <span className="acc-step-label">{stage.label}</span>
               </div>
@@ -232,7 +261,7 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
             </button>
             <button
               type="button"
-              onClick={() => handleApproval('modified')}
+              onClick={() => setShowModifyForm((prev) => !prev)}
               disabled={loading}
               className="acc-btn acc-btn-modify"
             >
@@ -245,6 +274,51 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
               className="acc-btn acc-btn-reject"
             >
               <XCircle size={13} /> Reject
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Modify Form */}
+      {run?.status === 'awaiting_approval' && showModifyForm && (
+        <div className="acc-modify-drawer">
+          <div className="acc-modify-fields">
+            <select
+              value={modifiedAction}
+              onChange={(e) => setModifiedAction(e.target.value)}
+              className="acc-input"
+              aria-label="Modified Action Strategy"
+            >
+              {STRATEGY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={modifyNotes}
+              onChange={(e) => setModifyNotes(e.target.value)}
+              placeholder="Optional manager override note..."
+              className="acc-input"
+            />
+          </div>
+          <div className="acc-modify-actions">
+            <button
+              type="button"
+              onClick={() => handleApproval('modified', modifiedAction, modifyNotes)}
+              disabled={loading}
+              className="acc-btn acc-btn-modify"
+            >
+              Confirm Override
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowModifyForm(false)}
+              disabled={loading}
+              className="acc-btn acc-btn-cancel"
+            >
+              Cancel
             </button>
           </div>
         </div>
@@ -309,6 +383,51 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Modify Form */}
+      {run?.status === 'awaiting_approval' && showModifyForm && (
+        <div className="acc-modify-drawer">
+          <div className="acc-modify-fields">
+            <select
+              value={modifiedAction}
+              onChange={(e) => setModifiedAction(e.target.value)}
+              className="acc-input"
+              aria-label="Modified Action Strategy"
+            >
+              {STRATEGY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={modifyNotes}
+              onChange={(e) => setModifyNotes(e.target.value)}
+              placeholder="Optional manager override note..."
+              className="acc-input"
+            />
+          </div>
+          <div className="acc-modify-actions">
+            <button
+              type="button"
+              onClick={() => handleApproval('modified', modifiedAction, modifyNotes)}
+              disabled={loading}
+              className="acc-btn acc-btn-modify"
+            >
+              Confirm Override
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowModifyForm(false)}
+              disabled={loading}
+              className="acc-btn acc-btn-cancel"
+            >
+              Cancel
+            </button>
           </div>
         </div>
       )}
@@ -509,6 +628,48 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
           background: rgba(239, 68, 68, 0.16);
           border-color: rgba(239, 68, 68, 0.55);
           color: #fca5a5;
+        }
+        .acc-step.pulsing {
+          animation: accPulse 1.1s ease-in-out infinite;
+          border-color: rgba(0, 242, 254, 0.7);
+          color: #e0f2fe;
+        }
+        @keyframes accPulse {
+          0%, 100% { box-shadow: 0 0 4px rgba(0, 242, 254, 0.15); }
+          50% { box-shadow: 0 0 14px rgba(0, 242, 254, 0.45); }
+        }
+
+        .acc-modify-drawer {
+          padding: 10px 12px;
+          border-radius: 8px;
+          background: rgba(15, 23, 42, 0.9);
+          border: 1px solid rgba(245, 158, 11, 0.45);
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .acc-modify-fields {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+        }
+        .acc-input {
+          padding: 6px 8px;
+          border-radius: 6px;
+          background: rgba(3, 7, 18, 0.85);
+          border: 1px solid rgba(56, 189, 248, 0.3);
+          color: #f1f5f9;
+          font-size: 0.72rem;
+        }
+        .acc-modify-actions {
+          display: flex;
+          justify-content: flex-end;
+          gap: 8px;
+        }
+        .acc-btn-cancel {
+          background: rgba(100, 116, 139, 0.2);
+          border-color: rgba(148, 163, 184, 0.35);
+          color: #cbd5e1;
         }
 
         .acc-step-num {

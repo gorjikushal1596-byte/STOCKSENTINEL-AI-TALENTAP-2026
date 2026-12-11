@@ -67,6 +67,8 @@ export const Top20VerificationSection: React.FC<{
   const [recentlyUpdatedId, setRecentlyUpdatedId] = useState<string | null>(null);
   const [statusUpdateError, setStatusUpdateError] = useState<{ id: string; message: string } | null>(null);
   const [isUpdatingStatusId, setIsUpdatingStatusId] = useState<string | null>(null);
+  const [agentStatuses, setAgentStatuses] = useState<Record<string, string>>({});
+  const [isTriagingBatch, setIsTriagingBatch] = useState<boolean>(false);
 
   // Dataset & Live Scan parameters
   const [datasets, setDatasets] = useState<DatasetItem[]>([]);
@@ -251,6 +253,36 @@ export const Top20VerificationSection: React.FC<{
       await executeBackendScan(dateToUse, dsToUse, thresholdDays);
     } finally {
       setIsScanningBackend(false);
+    }
+  };
+
+  const handleAutoTriageTop5 = async () => {
+    if (!backendOnline || isTriagingBatch) return;
+    const candidates = filteredItems
+      .filter((item) => isBackendFinding(item.id))
+      .sort((a, b) => (a.riskTier === 'CRITICAL' ? -1 : 1) - (b.riskTier === 'CRITICAL' ? -1 : 1))
+      .slice(0, 5);
+    if (candidates.length === 0) return;
+
+    setIsTriagingBatch(true);
+    try {
+      const results = await Promise.allSettled(
+        candidates.map((item) => apiClient.startAgentRun(item.id))
+      );
+      const updates: Record<string, string> = {};
+      results.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+          updates[candidates[idx].id] = res.value.status;
+        }
+      });
+      setAgentStatuses((prev) => ({ ...prev, ...updates }));
+      if (selectedItemForDetail && updates[selectedItemForDetail.id]) {
+        const refreshed = selectedItemForDetail;
+        setSelectedItemForDetail(null);
+        setTimeout(() => setSelectedItemForDetail(refreshed), 0);
+      }
+    } finally {
+      setIsTriagingBatch(false);
     }
   };
 
@@ -657,6 +689,25 @@ export const Top20VerificationSection: React.FC<{
                 <Clock size={14} />
                 <span>Scan History</span>
               </button>
+
+              {/* Auto-Triage Top 5 Critical (2.0 LangGraph) */}
+              {backendOnline && (
+                <button
+                  type="button"
+                  onClick={handleAutoTriageTop5}
+                  disabled={isTriagingBatch || filteredItems.length === 0}
+                  className="btn-secondary history-btn font-mono"
+                  title="Run LangGraph agents on top 5 Critical findings"
+                  style={{
+                    borderColor: 'rgba(0, 242, 254, 0.45)',
+                    color: '#67e8f9',
+                    background: 'rgba(0, 242, 254, 0.1)',
+                  }}
+                >
+                  <Sparkles size={14} />
+                  <span>{isTriagingBatch ? 'Triaging Top 5...' : 'Auto-Triage Top 5'}</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -882,6 +933,35 @@ export const Top20VerificationSection: React.FC<{
                             <option value="Misplaced (Found)">Misplaced (Found)</option>
                           </select>
                         </div>
+                        {agentStatuses[item.id] && (
+                          <div
+                            className="font-mono"
+                            style={{
+                              marginTop: '4px',
+                              fontSize: '0.62rem',
+                              fontWeight: 700,
+                              padding: '2px 6px',
+                              borderRadius: '999px',
+                              display: 'inline-block',
+                              textTransform: 'uppercase',
+                              background:
+                                agentStatuses[item.id] === 'completed'
+                                  ? 'rgba(16, 185, 129, 0.15)'
+                                  : agentStatuses[item.id] === 'awaiting_approval'
+                                  ? 'rgba(245, 158, 11, 0.16)'
+                                  : 'rgba(56, 189, 248, 0.15)',
+                              color:
+                                agentStatuses[item.id] === 'completed'
+                                  ? '#6ee7b7'
+                                  : agentStatuses[item.id] === 'awaiting_approval'
+                                  ? '#fcd34d'
+                                  : '#7dd3fc',
+                              border: '1px solid rgba(255,255,255,0.12)',
+                            }}
+                          >
+                            AGENT: {agentStatuses[item.id].replace('_', ' ')}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1031,7 +1111,12 @@ export const Top20VerificationSection: React.FC<{
               </div>
 
               {/* StockSentinel 2.0: LangGraph Agent Command Center */}
-              <AgentCommandCenterPanel findingId={selectedItemForDetail.id} />
+              <AgentCommandCenterPanel
+                findingId={selectedItemForDetail.id}
+                onRunUpdated={(id, st) =>
+                  setAgentStatuses((prev) => ({ ...prev, [id]: st }))
+                }
+              />
 
               {/* Telemetry Evidence & Time Series (Mandatory R1 Requirement) */}
               {isLoadingEvidence ? (
