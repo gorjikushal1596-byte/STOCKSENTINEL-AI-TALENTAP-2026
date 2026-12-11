@@ -26,6 +26,38 @@ const STRATEGY_OPTIONS = [
   { value: 'pos_rescan_check', label: 'POS & Barcode Rescan Check' },
 ];
 
+const ROLE_LABELS: Record<string, string> = {
+  store_associate: 'Store Associate',
+  inventory_manager: 'Inventory Manager',
+  store_manager: 'Store Manager',
+  regional_lead: 'Regional Lead',
+  operations_admin: 'Retail Operations Manager',
+  investigation_agent: 'Investigation Agent',
+  decision_agent: 'Decision Agent',
+  operations_agent: 'Operations Agent',
+  monitoring_agent: 'Monitoring Agent',
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  shelf_audit_and_cycle_count: 'Shelf Audit & Cycle Count',
+  promo_planogram_recheck: 'Promo & Planogram Recheck',
+  pos_rescan_check: 'POS & Barcode Rescan Check',
+};
+
+const OUTCOME_LABELS: Record<string, string> = {
+  resolved_phantom: 'Phantom Stock-Out Resolved',
+  stock_restored: 'Stock Restored',
+  rejected_by_human: 'Rejected by Store Manager',
+  needs_review: 'Needs Manual Review',
+  unresolved: 'Unresolved / Blocked',
+};
+
+const humanize = (val: string | null | undefined, map?: Record<string, string>): string => {
+  if (!val) return '';
+  if (map && map[val]) return map[val];
+  return val.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+};
+
 const STAGES = [
   { key: 'investigation_agent', num: '01', label: 'Investigate' },
   { key: 'decision_agent', num: '02', label: 'Decide' },
@@ -241,9 +273,12 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
                 ? 'Override Preview:'
                 : 'Recommendation:'}{' '}
               <code>
-                {showModifyForm && run.status === 'awaiting_approval'
-                  ? modifiedAction
-                  : run.recommendation.recommended_action}
+                {humanize(
+                  showModifyForm && run.status === 'awaiting_approval'
+                    ? modifiedAction
+                    : run.recommendation.recommended_action,
+                  ACTION_LABELS
+                )}
               </code>
             </span>
             <span className="acc-recovery-val">
@@ -343,8 +378,12 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
           {run.tasks.map((t) => (
             <div key={t.task_id} className="acc-task-row">
               <div className="acc-task-info">
-                <span className="acc-task-id">{t.task_id}</span>
-                <span className="acc-task-summary">{t.simulation_summary}</span>
+                <span className="acc-task-id">
+                  Assigned to: {humanize(t.assigned_role, ROLE_LABELS)}
+                </span>
+                <span className="acc-task-summary">
+                  {humanize(t.action_type, ACTION_LABELS)} · Sales Floor (No ERP ledger mutation)
+                </span>
               </div>
               <div className="acc-task-actions">
                 <span className="acc-sim-badge">
@@ -370,11 +409,11 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
       {run?.feedback && run.feedback.length > 0 && (
         <div className="acc-feedback-box">
           <div className="acc-feedback-title">
-            Resolution Feedback ({run.feedback.length})
+            Resolution Summary ({run.feedback.length})
           </div>
           {run.feedback.map((fb) => (
             <div key={fb.feedback_id} className="acc-feedback-row">
-              Outcome: <strong>{fb.outcome.toUpperCase()}</strong> · Units: {fb.recovered_units} · ₹
+              Outcome: <strong>{humanize(fb.outcome, OUTCOME_LABELS)}</strong> · Recovered Units: {fb.recovered_units} · ₹
               {fb.recovered_revenue_inr.toLocaleString()}
             </div>
           ))}
@@ -392,7 +431,8 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
               <div key={ev.event_id} className="acc-timeline-row">
                 <Activity size={11} className="acc-icon-cyan" />
                 <span>
-                  [{ev.actor}] {ev.event_type}: {ev.state_before || 'init'} → {ev.state_after}
+                  [{humanize(ev.actor, ROLE_LABELS)}] {humanize(ev.event_type)}:{' '}
+                  {humanize(ev.state_before || 'init')} → {humanize(ev.state_after)}
                 </span>
               </div>
             ))}
