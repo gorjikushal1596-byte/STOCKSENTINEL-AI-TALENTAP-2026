@@ -37,14 +37,20 @@ class StockSentinelGraphState(TypedDict, total=False):
 
     # Human Approval Gateway
     approval_id: str | None
-    approval_decision: str  # pending, approved, rejected
+    approval_decision: str  # pending, approved, rejected, MODIFIED
     approval_actor: str | None
     approval_notes: str | None
+    manager_notes: str | None
+    override_parameters: dict[str, Any] | None
 
     # Operations Agent (Dhanush) outputs
     task_id: str | None
     task_status: str
     simulation_summary: str | None
+    simulation_profile: str | None
+    is_simulated: bool
+    outcome_notes: str | None
+    monitoring_handoff: dict[str, Any] | None
 
     # Monitoring Agent outputs
     feedback_id: str | None

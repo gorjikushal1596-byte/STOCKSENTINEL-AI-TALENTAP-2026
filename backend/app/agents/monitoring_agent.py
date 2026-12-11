@@ -47,14 +47,25 @@ def monitoring_agent_node(state: StockSentinelGraphState, db: Session) -> dict[s
     finding_id = state["finding_id"]
     agent_run_id = state["agent_run_id"]
     status = state.get("status", "completed")
+    task_status = state.get("task_status")
+    handoff = state.get("monitoring_handoff") or {}
+    failure_reason = state.get("failure_reason") or handoff.get("failure_reason")
+    outcome_notes = state.get("outcome_notes") or handoff.get("outcome_notes")
 
     if status == "rejected":
         outcome = "rejected_by_human"
     elif status == "needs_review":
         outcome = "needs_review"
+    elif status == "failed" or task_status in ("failed", "blocked"):
+        outcome = "unresolved"
+        status = "failed"
     else:
         outcome = "resolved_phantom"
         status = "completed"
+
+    notes = outcome_notes or f"Terminal state recorded by monitoring_agent: {status}"
+    if failure_reason:
+        notes = f"{notes} | Failure reason: {failure_reason}"
 
     fb = record_agent_feedback(
         db,
@@ -63,7 +74,7 @@ def monitoring_agent_node(state: StockSentinelGraphState, db: Session) -> dict[s
         outcome=outcome,
         task_id=state.get("task_id"),
         recovered_revenue_inr=float(state.get("estimated_recovery_inr", 0.0)) if outcome == "resolved_phantom" else 0.0,
-        notes=f"Terminal state recorded by monitoring_agent: {status}",
+        notes=notes,
     )
 
     record_execution_event(
@@ -76,7 +87,8 @@ def monitoring_agent_node(state: StockSentinelGraphState, db: Session) -> dict[s
         event_type="terminal_audit",
         state_before=state.get("status"),
         state_after=status,
-        tool_result_summary=f"feedback_id={fb.feedback_id}, outcome={outcome}",
+        tool_result_summary=f"feedback_id={fb.feedback_id}, outcome={outcome}, is_simulated={state.get('is_simulated', True)}",
+        failure_reason=failure_reason,
     )
 
     return {
@@ -84,4 +96,5 @@ def monitoring_agent_node(state: StockSentinelGraphState, db: Session) -> dict[s
         "status": status,
         "feedback_id": fb.feedback_id,
         "resolution_outcome": outcome,
+        "failure_reason": failure_reason,
     }

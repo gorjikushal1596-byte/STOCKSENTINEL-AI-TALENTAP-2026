@@ -35,6 +35,7 @@ from app.api.stores import router as stores_router
 from app.api.ingest import router as ingest_router
 from app.api.datasets import router as datasets_router
 from app.api.agents import router as agents_router
+from app.api.operations_router import router as operations_router
 
 
 @asynccontextmanager
@@ -105,6 +106,7 @@ app.include_router(stores_router, prefix="/api")
 app.include_router(ingest_router, prefix="/api")
 app.include_router(datasets_router, prefix="/api")
 app.include_router(agents_router)
+app.include_router(operations_router)
 
 
 @app.get("/")

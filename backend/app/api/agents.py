@@ -88,6 +88,8 @@ def _build_run_response(db: Session, run: AgentRun) -> AgentRunResponse:
             actor=apr.actor,
             actor_role=apr.actor_role,
             notes=apr.notes,
+            manager_notes=apr.manager_notes,
+            override_parameters=json.loads(apr.override_parameters_json) if apr.override_parameters_json else {},
             decided_at=apr.decided_at,
             created_at=apr.created_at,
         ) if apr else None,
@@ -99,6 +101,12 @@ def _build_run_response(db: Session, run: AgentRun) -> AgentRunResponse:
                 action_type=t.action_type,
                 assigned_role=t.assigned_role,
                 status=t.status,  # type: ignore
+                instructions=t.instructions,
+                location=t.location,
+                is_simulated=bool(t.is_simulated if t.is_simulated is not None else True),
+                simulation_profile=t.simulation_profile or "default",
+                outcome_notes=t.outcome_notes,
+                failure_reason=t.failure_reason,
                 simulation_summary=t.simulation_summary,
                 created_at=t.created_at,
                 updated_at=t.updated_at,
@@ -187,6 +195,8 @@ def start_agent_run(
         "status": "running",
         "retrieval_attempts": 0,
         "approval_decision": "pending",
+        "simulation_profile": req.simulation_profile,
+        "is_simulated": True,
     }
     result_state = graph.invoke(initial_state, config=config)
 
@@ -236,6 +246,8 @@ def submit_approval(
             actor=payload.actor,
             actor_role=payload.actor_role,
             notes=payload.notes,
+            manager_notes=payload.manager_notes,
+            override_parameters=payload.override_parameters,
         )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -251,10 +263,12 @@ def submit_approval(
         config,
         {
             "approval_id": approval.approval_id,
-            "approval_decision": payload.decision,
+            "approval_decision": approval.decision,
             "approval_actor": payload.actor,
             "approval_notes": payload.notes,
-            "status": payload.decision,
+            "manager_notes": payload.manager_notes,
+            "override_parameters": payload.override_parameters or {},
+            "status": approval.decision,
         },
     )
     resumed_state = graph.invoke(None, config=config)
@@ -301,13 +315,16 @@ def update_operational_task(
             new_status=payload.status,
             actor=payload.actor,
             notes=payload.notes,
+            outcome_notes=payload.outcome_notes,
+            failure_reason=payload.failure_reason,
+            simulation_profile=payload.simulation_profile,
         )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    if payload.status == "completed" and payload.recovered_units is not None:
+    if task.status == "completed" and payload.recovered_units is not None:
         record_agent_feedback(
             db,
             agent_run_id=task.agent_run_id,
@@ -316,7 +333,7 @@ def update_operational_task(
             outcome="stock_restored",
             actor=payload.actor,
             recovered_units=payload.recovered_units,
-            notes=payload.notes,
+            notes=payload.notes or task.outcome_notes,
         )
 
     return OperationalTaskSchema(
@@ -326,6 +343,12 @@ def update_operational_task(
         action_type=task.action_type,
         assigned_role=task.assigned_role,
         status=task.status,  # type: ignore
+        instructions=task.instructions,
+        location=task.location,
+        is_simulated=bool(task.is_simulated if task.is_simulated is not None else True),
+        simulation_profile=task.simulation_profile or "default",
+        outcome_notes=task.outcome_notes,
+        failure_reason=task.failure_reason,
         simulation_summary=task.simulation_summary,
         created_at=task.created_at,
         updated_at=task.updated_at,
