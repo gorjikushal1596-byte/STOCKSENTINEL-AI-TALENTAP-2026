@@ -237,7 +237,14 @@ export const AgentCommandCenterPanel: React.FC<AgentCommandCenterPanelProps> = (
         <div className="acc-card">
           <div className="acc-card-head">
             <span className="acc-card-label">
-              Recommendation: <code>{run.recommendation.recommended_action}</code>
+              {showModifyForm && run.status === 'awaiting_approval'
+                ? 'Override Preview:'
+                : 'Recommendation:'}{' '}
+              <code>
+                {showModifyForm && run.status === 'awaiting_approval'
+                  ? modifiedAction
+                  : run.recommendation.recommended_action}
+              </code>
             </span>
             <span className="acc-recovery-val">
               Est. Recovery: ₹{run.recommendation.estimated_recovery_inr.toLocaleString()}
